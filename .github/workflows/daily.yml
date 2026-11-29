@@ -1,0 +1,52 @@
+# Runs the digest every morning on GitHub's free runners.
+# Setup: add the secrets listed under "env" in Settings -> Secrets and variables -> Actions.
+
+name: Daily digest
+
+on:
+  schedule:
+    - cron: "0 1 * * *" # 01:00 UTC = 08:00 Vietnam time (runs can start a few minutes late)
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab for manual tests
+    inputs:
+      dry_run:
+        description: "Dry run: print the message in the log, do not save or send"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read # the job only reads the code
+
+concurrency:
+  group: daily-digest # never run two digests at the same time
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip # reuse downloaded packages between runs
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the pipeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }} # optional variable; empty = default model
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          DRY_RUN: ${{ inputs.dry_run }} # empty for scheduled runs
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python main.py --dry-run
+          else
+            python main.py
+          fi
